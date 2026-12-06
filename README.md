@@ -32,16 +32,16 @@ The engine is CPU-friendly: a 9-second clip at 720p takes about a minute on a la
 - **Apple Silicon Mac** (M1 or newer) — the model runs with Apple MLX
 - Python **3.12+**
 - **FFmpeg** with `libx264` and `ffprobe` on the PATH (`brew install ffmpeg`)
-- About **5 GB** for the Qwen model and **700 MB** for Python packages and Kokoro
+- About **5 GB** for the default Qwen2.5 7B, or the size of a Qwen4 MLX build you already have, plus **700 MB** for Python packages and Kokoro
 
-The default model is `mlx-community/Qwen2.5-7B-Instruct-4bit`. It is a good balance of quality, speed and memory. You can point Fable at any MLX model you already have with `QWEN_MODELO`.
+Any **Qwen4 MLX** build already on disk (for example in LM Studio) is used automatically. Otherwise Fable downloads `mlx-community/Qwen2.5-7B-Instruct-4bit`, a good balance of quality, speed and memory. `QWEN_MODELO` accepts any Qwen4 MLX folder or Hugging Face repo, at any quantization.
 
 ## Quick start (macOS)
 
 1. Install FFmpeg: `brew install ffmpeg`.
 2. Double-click **`Open Studio.command`**.
 
-On the first run the launcher creates `.venv`, installs the dependencies, downloads the Qwen model (~4.5 GB) and Kokoro (~340 MB), then opens **http://127.0.0.1:8765**. Later runs start in seconds.
+On the first run the launcher creates `.venv`, installs the dependencies, downloads the Qwen model (~4.5 GB, skipped when a Qwen4 MLX build is already present) and Kokoro (~340 MB), then opens **http://127.0.0.1:8765**. Later runs start in seconds.
 
 ## Manual setup
 
@@ -55,7 +55,7 @@ python scripts/download_models.py
 uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-Open <http://127.0.0.1:8765>. The header shows **MLX · qwen2.5-7b** when the model is ready.
+Open <http://127.0.0.1:8765>. The header shows **MLX · model-name** when the model is ready.
 
 **Full step-by-step guide, including a checklist for AI agents:** [SETUP.md](SETUP.md).
 
@@ -64,7 +64,7 @@ Open <http://127.0.0.1:8765>. The header shows **MLX · qwen2.5-7b** when the mo
 | Variable | Default | What it does |
 |---|---|---|
 | `QWEN_API` | `mlx` | `mlx` runs the model in-process; `openai` uses any OpenAI-compatible server |
-| `QWEN_MODELO` | `mlx-community/Qwen2.5-7B-Instruct-4bit` | MLX model id, or a local model folder |
+| `QWEN_MODELO` | auto | A Qwen4 MLX build in LM Studio if present, else `mlx-community/Qwen2.5-7B-Instruct-4bit` |
 | `QWEN_MAX_TOKENS` | `8192` | Per-call output budget |
 
 Use a different MLX model:

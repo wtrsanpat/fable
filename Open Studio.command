@@ -44,7 +44,7 @@ if ! python -m pip --version >/dev/null 2>&1; then
   python -m ensurepip --upgrade >/dev/null 2>&1
 fi
 
-if ! python -c "import fastapi, mlx_lm, kokoro_onnx, skia" >/dev/null 2>&1; then
+if ! python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia" >/dev/null 2>&1; then
   echo "Installing dependencies…"
   python -m pip install --upgrade pip
   if ! python -m pip install -r requirements.txt; then

@@ -25,8 +25,46 @@ from qwen_api import completar, endpoint, solicitar
 # Ollama, no separate app. Any OpenAI-compatible server still works: set
 # QWEN_API=openai and QWEN_SERVIDOR=http://localhost:1234/v1
 BACKEND = os.environ.get("QWEN_API", "mlx").strip().lower()
+LMSTUDIO = Path("~/.lmstudio/models").expanduser()
+
+
+def _eh_qwen4(config):
+    tipo = str(config.get("model_type", "")).lower()
+    arquiteturas = config.get("architectures") or []
+    return tipo.startswith("qwen4") or any("qwen4" in str(a).lower() for a in arquiteturas)
+
+
+def _eh_qwen4_moe(config):
+    """The text-only port implements the Qwen4 MoE architecture."""
+    tipo = str(config.get("model_type", "")).lower()
+    arquiteturas = " ".join(str(a).lower() for a in config.get("architectures") or [])
+    texto = config.get("text_config") or {}
+    return (
+        "moe" in tipo
+        or "moe" in arquiteturas
+        or "num_experts" in config
+        or (isinstance(texto, dict) and "num_experts" in texto)
+    )
+
+
+def _qwen4_local():
+    """Find any Qwen4 MLX build already installed by LM Studio."""
+    if not LMSTUDIO.is_dir():
+        return None
+    for arquivo in LMSTUDIO.glob("*/*/config.json"):
+        try:
+            config = json.loads(arquivo.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if _eh_qwen4(config):
+            return arquivo.parent
+    return None
+
+
+_MLX_LOCAL = _qwen4_local()
 MODELO = os.environ.get("QWEN_MODELO") or (
-    "mlx-community/Qwen2.5-7B-Instruct-4bit" if BACKEND == "mlx" else "qwen2.5:7b"
+    (str(_MLX_LOCAL) if _MLX_LOCAL else "mlx-community/Qwen2.5-7B-Instruct-4bit")
+    if BACKEND == "mlx" else "qwen2.5:7b"
 )
 SERVIDOR = os.environ.get("QWEN_SERVIDOR", "http://localhost:11434")
 MAX_TOKENS = int(os.environ.get("QWEN_MAX_TOKENS", "8192"))
@@ -160,6 +198,30 @@ _mlx = None
 _mlx_lock = threading.Lock()
 
 
+def _mlx_model_config(caminho):
+    """Adapt any Qwen4 checkpoint to the text-only port shipped by mlx-lm."""
+    arquivo = Path(caminho) / "config.json"
+    if not arquivo.is_file():
+        return None
+    config = json.loads(arquivo.read_text(encoding="utf-8"))
+    if not _eh_qwen4(config) or config.get("model_type") == "qwen4_exp":
+        return None
+    if not _eh_qwen4_moe(config):
+        return None
+    texto = config.get("text_config") or {
+        chave: valor for chave, valor in config.items()
+        if chave not in ("architectures", "quantization", "quantization_config", "vision_config")
+    }
+    ajustado = {"model_type": "qwen4_exp", "text_config": texto}
+    quantizacao = config.get("quantization")
+    if isinstance(quantizacao, dict):
+        ajustado["quantization"] = {
+            re.sub(r"^(?:model\.)?language_model\.", "", chave): valor
+            for chave, valor in quantizacao.items()
+        }
+    return ajustado
+
+
 def _chamar_mlx(mensagens, temperatura, max_tokens):
     from mlx_lm import generate, load
     from mlx_lm.sample_utils import make_sampler
@@ -167,11 +229,20 @@ def _chamar_mlx(mensagens, temperatura, max_tokens):
     global _mlx
     with _mlx_lock:
         if _mlx is None:
-            _mlx = load(MODELO)
+            caminho = _mlx_local()
+            if not caminho:
+                raise RuntimeError("The model isn't downloaded. Run: python scripts/download_models.py")
+            _mlx = load(caminho, model_config=_mlx_model_config(caminho))
         modelo, tokenizador = _mlx
-        prompt = tokenizador.apply_chat_template(
-            mensagens, add_generation_prompt=True, tokenize=False,
-        )
+        try:
+            prompt = tokenizador.apply_chat_template(
+                mensagens, add_generation_prompt=True, tokenize=False,
+                enable_thinking=False,
+            )
+        except Exception:
+            prompt = tokenizador.apply_chat_template(
+                mensagens, add_generation_prompt=True, tokenize=False,
+            )
         texto = generate(
             modelo, tokenizador, prompt=prompt, max_tokens=max_tokens,
             sampler=make_sampler(temp=temperatura, top_p=0.95), verbose=False,
@@ -251,9 +322,11 @@ def gerar(titulo, historia, voz, mood, resolucao, jobs, destino, emit):
 Prioritize staging the clues, reactions and the reveal, with continuity of clothing,
 objects and setting. Alternate wide shots, reactions and details of objects.
 Make the image add information. Save the last shot for the outcome.
-Use shot types: {tipos}. Use only actions, settings, icons and objects
-supported by the engine. The shots must be in order, covering every numbered
-sentence exactly once. Avoid text screens in the openings.
+Use shot types: {tipos}. Return at most one shot per numbered sentence — one
+shot may cover several consecutive sentences. Cover every sentence once, in
+order, and never split a sentence into several shots.
+Use only actions, settings, icons and objects supported by the engine.
+Avoid text screens in the openings.
 Use mood "{mood}" for the soundtrack. Write every on-screen word — title,
 tag, labels, stamps and captions — in English.
 Return an object with title, mood, cast and shots in the format below.

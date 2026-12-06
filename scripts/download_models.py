@@ -2,10 +2,12 @@
 
 Run once before the first video:  python scripts/download_models.py
 
-Kokoro (voices) is ~340 MB. The Qwen model is ~4.5 GB and runs with MLX,
-inside this Python process — no LM Studio or Ollama required.
+Kokoro (voices) is ~340 MB. Any Qwen4 MLX build already on disk is used as-is;
+otherwise Qwen2.5 7B (~4.5 GB) is downloaded. Either way the model runs with
+MLX inside this Python process — no LM Studio or Ollama required at runtime.
 """
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -16,7 +18,29 @@ RAIZ = Path(__file__).resolve().parent.parent
 DESTINO = RAIZ / "models" / "kokoro"
 BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 ARQUIVOS = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
-MODELO = os.environ.get("QWEN_MODELO") or "mlx-community/Qwen2.5-7B-Instruct-4bit"
+
+
+def qwen4_local():
+    """Find any Qwen4 MLX build already installed by LM Studio."""
+    base = Path("~/.lmstudio/models").expanduser()
+    if not base.is_dir():
+        return None
+    for arquivo in base.glob("*/*/config.json"):
+        try:
+            config = json.loads(arquivo.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        tipo = str(config.get("model_type", "")).lower()
+        arquiteturas = config.get("architectures") or []
+        if tipo.startswith("qwen4") or any("qwen4" in str(a).lower() for a in arquiteturas):
+            return arquivo.parent
+    return None
+
+
+_LOCAL = qwen4_local()
+MODELO = os.environ.get("QWEN_MODELO") or (
+    str(_LOCAL) if _LOCAL else "mlx-community/Qwen2.5-7B-Instruct-4bit"
+)
 
 
 def baixar(nome):
@@ -54,6 +78,13 @@ def baixar_qwen():
         from huggingface_hub import snapshot_download
     except ImportError:
         raise SystemExit("huggingface_hub is missing. Run: pip install -r requirements.txt")
+
+    try:
+        caminho = snapshot_download(MODELO, local_files_only=True)
+        print(f"Qwen is already here ({caminho})")
+        return
+    except Exception:
+        pass
 
     print(f"Downloading {MODELO} (about 4.5 GB, first run only)…")
     try:

@@ -52,7 +52,7 @@ python -m pip install -r requirements.txt
 Check the imports:
 
 ```bash
-python -c "import fastapi, mlx_lm, kokoro_onnx, skia, soundfile; print('ok')"
+python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, soundfile; print('ok')"
 ```
 
 You should see `ok`.
@@ -63,21 +63,23 @@ You should see `ok`.
 python scripts/download_models.py
 ```
 
-This downloads two things:
+This installs two pieces:
 
-- **Qwen2.5 7B** (~4.5 GB) from Hugging Face — runs with MLX, inside the app.
+- **Qwen2.5 7B** (~4.5 GB) from Hugging Face. If any Qwen4 MLX build already
+  exists (for example in LM Studio), Fable uses that build and skips this
+  download.
 - **Kokoro voices** (~340 MB) into `models/kokoro/`.
 
-Check the Qwen cache:
+Any Qwen4 MLX build works — 2-bit through 8-bit, 35B or another size. To pick
+one explicitly, set `QWEN_MODELO` to its folder or Hugging Face repo id.
+
+Check that the model is available:
 
 ```bash
-python - <<'PY'
-from huggingface_hub import snapshot_download
-print(snapshot_download("mlx-community/Qwen2.5-7B-Instruct-4bit", local_files_only=True))
-PY
+python -c "import ui_pipeline; print(ui_pipeline.MODELO); print(ui_pipeline._mlx_local())"
 ```
 
-It must print a folder path, not an error.
+Both lines must print a path, not `None`.
 
 Check Kokoro:
 
@@ -94,7 +96,7 @@ uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
 Open <http://127.0.0.1:8765>. The status pill in the header should read
-**MLX · qwen2.5-7b**.
+**MLX · model-name**.
 
 The first time you generate, the model loads into memory. That takes a few
 seconds; later generations reuse it.
@@ -109,7 +111,7 @@ uvicorn app:app --host 127.0.0.1 --port 8765
 | Variable | Default | Meaning |
 |---|---|---|
 | `QWEN_API` | `mlx` | `mlx` runs in-process; `openai` uses another server |
-| `QWEN_MODELO` | `mlx-community/Qwen2.5-7B-Instruct-4bit` | MLX model id or local folder |
+| `QWEN_MODELO` | auto | Qwen4 MLX build in LM Studio if present, else `mlx-community/Qwen2.5-7B-Instruct-4bit` |
 | `QWEN_MAX_TOKENS` | `8192` | Maximum output tokens |
 
 If you already have an MLX model on disk, point at the folder:
@@ -182,8 +184,8 @@ Copy this into your agent so it can verify the install:
 - [ ] uname -m prints arm64
 - [ ] python3 --version is >= 3.12
 - [ ] ffmpeg -version and ffprobe -version work
-- [ ] .venv exists and `python -c "import fastapi, mlx_lm, kokoro_onnx, skia, soundfile"` passes
-- [ ] `snapshot_download("mlx-community/Qwen2.5-7B-Instruct-4bit", local_files_only=True)` returns a path
+- [ ] .venv exists and `python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, soundfile"` passes
+- [ ] `python -c "import ui_pipeline; print(ui_pipeline._mlx_local())"` prints a path
 - [ ] models/kokoro/kokoro-v1.0.onnx and voices-v1.0.bin exist
 - [ ] curl -s http://127.0.0.1:8765/api/config returns "pronto": true and "backend": "mlx"
 - [ ] A 4-sentence story renders a playable video
