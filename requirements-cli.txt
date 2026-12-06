@@ -1,0 +1,4 @@
+# Extra dependency for the optional Portuguese CLI (gerar_video.py).
+# The studio itself only needs requirements.txt.
+-r requirements.txt
+piper-tts==1.9.0

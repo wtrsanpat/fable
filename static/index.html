@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fable — from text to video</title>
+<meta name="description" content="Write a story, pick a voice, and get an animated video. Runs entirely on your Mac with Qwen and Kokoro.">
+<meta name="theme-color" content="#08090c">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="aura" aria-hidden="true"><span class="brilho b1"></span><span class="brilho b2"></span><span class="brilho b3"></span></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="topo">
+  <a class="marca" href="/" aria-label="Fable home">
+    <span class="selo">F</span>
+    <div class="marca-texto"><strong>Fable</strong><small>from text to video</small></div>
+  </a>
+  <div class="conexao" id="conexao"><span class="ponto"></span><span id="conexao-texto">connecting…</span></div>
+</header>
+
+<main id="palco">
+  <section class="hero">
+    <div class="hero-texto">
+      <p class="olho"><span class="ponto-vivo"></span> local studio · qwen + kokoro</p>
+      <h1>Write the story.<br><em>We animate it.</em></h1>
+      <p class="sub">A voice, hand-drawn shots and a soundtrack — a finished video, made entirely on your Mac.</p>
+      <div class="hero-acoes">
+        <button class="botao-hero" id="comecar" type="button">Start writing <span aria-hidden="true">→</span></button>
+        <span class="hero-nota">Your story stays on this Mac</span>
+      </div>
+    </div>
+
+    <div class="colagem" aria-hidden="true">
+      <figure class="quadro q1"><img src="/preview/frame-8.5.jpg" alt=""></figure>
+      <figure class="quadro q2"><img src="/preview/frame-1.jpg" alt=""><figcaption><span class="ponto-vivo"></span> made with Fable</figcaption></figure>
+      <figure class="quadro q3"><img src="/preview/frame-2.5.jpg" alt=""></figure>
+      <span class="etiqueta-flutuante">9 s · 720p · 4 shots</span>
+    </div>
+  </section>
+
+  <div class="divisor"><span>the studio</span></div>
+
+  <div class="grade">
+    <section class="cartao editor">
+      <div class="cartao-cabeca">
+        <span class="passo">01</span>
+        <div>
+          <h2>Your story</h2>
+          <p>One sentence per line. The model directs the shots — it never rewrites your words.</p>
+        </div>
+      </div>
+
+      <div class="campo">
+        <label for="titulo">Title</label>
+        <input id="titulo" maxlength="80" placeholder="The last cheese bread at the bakery" autocomplete="off">
+      </div>
+
+      <div class="campo cresce">
+        <div class="rotulo-linha">
+          <label for="historia">Story</label>
+          <span class="dica">4–80 sentences</span>
+        </div>
+        <textarea id="historia" spellcheck="true" placeholder="At Mr. Jorge's bakery, one cheese bread vanished every day.
+Always the last one.
+He swore it was the wind.
+But the crumbs pointed backwards, not forwards."></textarea>
+      </div>
+
+      <div class="meta">
+        <span class="pilula" id="contagem">0 sentences</span>
+        <span class="pilula" id="estimativa">≈ 0 s</span>
+        <span class="meta-folga"></span>
+        <button class="link" id="exemplo" type="button">use example</button>
+        <button class="link" id="limpar" type="button">clear</button>
+      </div>
+    </section>
+
+    <aside class="lateral">
+      <section class="cartao">
+        <div class="cartao-cabeca compacta">
+          <span class="passo">02</span>
+          <div>
+            <h3>Voice</h3>
+            <p class="ajuda">Pick who narrates. Tap play to listen.</p>
+          </div>
+        </div>
+        <div class="vozes" id="vozes"></div>
+      </section>
+
+      <section class="cartao">
+        <div class="cartao-cabeca compacta">
+          <span class="passo">03</span>
+          <div>
+            <h3>Soundtrack</h3>
+            <p class="ajuda">Sets the music and the mood of the cut.</p>
+          </div>
+        </div>
+        <div class="moods" id="moods"></div>
+      </section>
+
+      <section class="cartao compacto">
+        <div class="cartao-cabeca compacta">
+          <span class="passo">04</span>
+          <div>
+            <h3>Quality</h3>
+          </div>
+        </div>
+        <div class="segmentado" id="resolucao">
+          <button data-res="720" class="ativo">720p <small>fast</small></button>
+          <button data-res="1080">1080p <small>final</small></button>
+        </div>
+      </section>
+
+      <button class="cta" id="gerar" type="button">
+        <span>Generate video</span>
+        <small>⌘ ↵</small>
+      </button>
+      <p class="rodape-aviso" id="aviso"></p>
+    </aside>
+  </div>
+
+  <footer class="rodape">
+    <span class="rodape-ponto"></span>
+    Everything runs on this Mac. Your story never leaves it.
+  </footer>
+</main>
+
+<section id="progresso" class="tela escondido">
+  <div class="cartao progresso-cartao">
+    <div class="progresso-cabeca">
+      <div>
+        <p class="olho">generating</p>
+        <h2 id="progresso-titulo">Preparing…</h2>
+      </div>
+      <div class="percentual-grande" id="percentual">0%</div>
+    </div>
+
+    <div class="barra"><div class="barra-fill" id="barra-fill"></div></div>
+
+    <div class="etapas" id="etapas">
+      <div class="etapa" data-etapa="narracao"><span class="ponto-etapa"></span>Voice</div>
+      <div class="etapa" data-etapa="storyboard"><span class="ponto-etapa"></span>Direction</div>
+      <div class="etapa" data-etapa="render"><span class="ponto-etapa"></span>Render</div>
+      <div class="etapa" data-etapa="final"><span class="ponto-etapa"></span>Final</div>
+    </div>
+
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+    <div class="progresso-pe">
+      <span class="ajuda-pe">This can take a few minutes. Keep the window open.</span>
+      <button class="link" id="voltar-editor" type="button">back to editor</button>
+    </div>
+  </div>
+</section>
+
+<section id="resultado" class="tela escondido">
+  <div class="cartao resultado-cartao">
+    <div class="resultado-cabeca">
+      <div>
+        <p class="olho">done</p>
+        <h2 id="resultado-titulo">Your video</h2>
+        <p class="ajuda" id="resultado-meta"></p>
+      </div>
+      <div class="acoes">
+        <a class="botao secundario" id="baixar" download>Download</a>
+        <button class="botao secundario" id="revelar" type="button">Show in Finder</button>
+        <button class="botao" id="novo" type="button">New story</button>
+      </div>
+    </div>
+    <div class="tela-video"><video id="player" controls playsinline></video></div>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

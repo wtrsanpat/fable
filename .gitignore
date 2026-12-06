@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local models (downloaded by scripts/download_models.py)
+models/
+
+# Generated videos and job folders
+videos/
+
+# Logs and system files
+*.log
+.DS_Store
