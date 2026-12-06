@@ -622,6 +622,8 @@ textarea {
   text-align: center;
 }
 .rodape-ponto { width: 5px; height: 5px; border-radius: 50%; background: var(--menta); }
+.rodape a { color: var(--fraco); text-decoration: none; border-bottom: 1px solid #4a453d; }
+.rodape a:hover { color: var(--texto); border-color: var(--menta); }
 
 /* ---------- progress ---------- */
 

@@ -160,7 +160,7 @@ Um item por frase, só texto para o locutor, sem indicar cenas ou quem fala."""
         subprocess.run(comando_motor("align", destino), check=True)
 
     print("3/4 Storyboard com o mesmo Qwen", flush=True)
-    formato = (RAIZ / "referencias" / "formato-storyboard.md").read_text(encoding="utf-8")
+    formato = (RAIZ / "references" / "storyboard-format.md").read_text(encoding="utf-8")
     roteiro_numerado = "\n".join(f"{i}: {fala}" for i, fala in enumerate(falas))
     tipos = ", ".join(sorted(PLANOS))
     prompt = f"""Dirija a animação 2D do roteiro abaixo sem reescrever a narração.

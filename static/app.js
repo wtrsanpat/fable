@@ -355,10 +355,12 @@ async function carregarConfig() {
   try {
     const resposta = await fetch("/api/config");
     const dados = await resposta.json();
+    const nome = dados.backend === "mlx" ? "MLX" : dados.backend === "ollama" ? "Ollama" : "Model server";
+    const curto = (dados.modelo || "").split("/").pop();
     conexao.className = `conexao ${dados.pronto ? "ok" : "ruim"}`;
-    conexaoTexto.textContent = dados.pronto ? "LM Studio · online" : "LM Studio offline";
-    conexao.title = dados.modelo;
-    aviso.textContent = dados.pronto ? "" : "Open LM Studio and start the server on port 1234.";
+    conexaoTexto.textContent = dados.pronto ? `${nome} · ${curto}` : `${nome} · setup needed`;
+    conexao.title = `${dados.modelo} · ${dados.servidor}`;
+    aviso.textContent = dados.pronto ? "" : dados.dica;
     renderVozes(dados.vozes);
     renderMoods(dados.moods);
   } catch {

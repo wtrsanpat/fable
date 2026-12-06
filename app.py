@@ -36,12 +36,15 @@ class Pedido(BaseModel):
 
 @app.get("/api/config")
 def config():
-    pronto, modelos = ui_pipeline.estado_servidor()
+    estado = ui_pipeline.estado_servidor()
     return {
-        "pronto": pronto,
+        "pronto": estado["pronto"],
+        "online": estado["online"],
+        "dica": estado["dica"],
+        "backend": ui_pipeline.BACKEND,
         "modelo": ui_pipeline.MODELO,
-        "servidor": ui_pipeline.SERVIDOR,
-        "modelos": modelos,
+        "servidor": "" if ui_pipeline.BACKEND == "mlx" else ui_pipeline.SERVIDOR,
+        "modelos": estado["modelos"],
         "moods": list(ui_pipeline.MOODS),
         "vozes": [
             {"id": chave, "nome": v["nome"], "rotulo": v["rotulo"]}
@@ -67,6 +70,10 @@ def gerar(pedido: Pedido):
         raise HTTPException(400, "Write a title")
     if not 1 <= pedido.jobs <= 8:
         raise HTTPException(400, "Invalid jobs")
+
+    estado = ui_pipeline.estado_servidor()
+    if not estado["pronto"]:
+        raise HTTPException(503, estado["dica"] or "The model server is not ready")
 
     job_id = uuid.uuid4().hex[:8]
     destino = VIDEOS / f"{datetime.now():%Y%m%d-%H%M%S}-{job_id}"
@@ -130,6 +137,22 @@ def revelar(job_id: str):
         raise HTTPException(404, "Video not found")
     subprocess.run(["open", "-R", str(Path(job["resultado"]["pasta"]) / "video.mp4")], check=False)
     return {"ok": True}
+
+
+@app.get("/setup")
+def setup_guide():
+    import html
+
+    texto = (RAIZ / "SETUP.md").read_text(encoding="utf-8")
+    return Response(
+        "<!doctype html><meta charset='utf-8'><title>Fable setup</title>"
+        "<style>body{max-width:820px;margin:48px auto;padding:0 24px;"
+        "font:16px/1.65 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;"
+        "color:#211d18;background:#faf7f2}pre{white-space:pre-wrap;font:inherit}"
+        "code{background:#efe9df;padding:1px 5px;border-radius:4px}</style>"
+        f"<pre>{html.escape(texto)}</pre>",
+        media_type="text/html",
+    )
 
 
 app.mount("/videos", StaticFiles(directory=VIDEOS), name="videos")

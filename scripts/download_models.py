@@ -1,8 +1,13 @@
-"""Download the Kokoro model files used by the studio.
+"""Download the local models used by the studio.
 
 Run once before the first video:  python scripts/download_models.py
+
+Kokoro (voices) is ~340 MB. The Qwen model is ~4.5 GB and runs with MLX,
+inside this Python process — no LM Studio or Ollama required.
 """
 
+import os
+import sys
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -11,6 +16,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DESTINO = RAIZ / "models" / "kokoro"
 BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 ARQUIVOS = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+MODELO = os.environ.get("QWEN_MODELO") or "mlx-community/Qwen2.5-7B-Instruct-4bit"
 
 
 def baixar(nome):
@@ -40,7 +46,28 @@ def baixar(nome):
     print(f"\r  done · {destino.stat().st_size // (1024 * 1024)} MB")
 
 
+def baixar_qwen():
+    if Path(MODELO).expanduser().is_dir():
+        print(f"Using the local model at {MODELO}")
+        return
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError:
+        raise SystemExit("huggingface_hub is missing. Run: pip install -r requirements.txt")
+
+    print(f"Downloading {MODELO} (about 4.5 GB, first run only)…")
+    try:
+        caminho = snapshot_download(repo_id=MODELO)
+    except Exception as erro:  # noqa: BLE001 - the message is the useful part
+        raise SystemExit(f"Could not download {MODELO}: {erro}") from erro
+    print(f"Qwen is ready at {caminho}")
+
+
 if __name__ == "__main__":
-    for arquivo in ARQUIVOS:
-        baixar(arquivo)
-    print("Kokoro is ready.")
+    if "--no-mlx" not in sys.argv:
+        baixar_qwen()
+    if "--mlx-only" not in sys.argv:
+        for arquivo in ARQUIVOS:
+            baixar(arquivo)
+        print("Kokoro is ready.")
+    print("All models are ready.")

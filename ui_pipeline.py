@@ -19,11 +19,18 @@ os.environ["PYTHONPATH"] = str(RENDERER)
 from engine.timing import sentences
 from gerar_video import PLANOS, comando_motor, gerar_json, gravar_json, validar_storyboard
 from narracao_automatica import narrar
-from qwen_api import completar, endpoint
+from qwen_api import completar, endpoint, solicitar
 
-SERVIDOR = os.environ.get("QWEN_SERVIDOR", "http://localhost:1234/v1")
-MODELO = os.environ.get("QWEN_MODELO", "qwen4-35b-a3b-uncensored-mlx-ad")
-MAX_TOKENS = int(os.environ.get("QWEN_MAX_TOKENS", "24576"))
+# The model runs inside this Python process with Apple MLX. No LM Studio, no
+# Ollama, no separate app. Any OpenAI-compatible server still works: set
+# QWEN_API=openai and QWEN_SERVIDOR=http://localhost:1234/v1
+BACKEND = os.environ.get("QWEN_API", "mlx").strip().lower()
+MODELO = os.environ.get("QWEN_MODELO") or (
+    "mlx-community/Qwen2.5-7B-Instruct-4bit" if BACKEND == "mlx" else "qwen2.5:7b"
+)
+SERVIDOR = os.environ.get("QWEN_SERVIDOR", "http://localhost:11434")
+MAX_TOKENS = int(os.environ.get("QWEN_MAX_TOKENS", "8192"))
+NUM_CTX = int(os.environ.get("QWEN_NUM_CTX", "16384"))
 MOODS = ("mystery", "upbeat", "dramatic", "calm", "tense")
 
 SISTEMA_EN = (
@@ -72,15 +79,133 @@ def amostra_voz(voz):
     return sintetizador(voz)(VOZES[voz]["amostra"])
 
 
+def _base_nativa():
+    base = SERVIDOR.rstrip("/")
+    for sufixo in ("/v1", "/api"):
+        if base.endswith(sufixo):
+            base = base.removesuffix(sufixo)
+    return base
+
+
+def _url_nativa(recurso):
+    return f"{_base_nativa()}/{recurso}"
+
+
+def _instalado(modelos):
+    if MODELO in modelos:
+        return True
+    return ":" not in MODELO and f"{MODELO}:latest" in modelos
+
+
+def _mlx_local():
+    caminho = Path(MODELO).expanduser()
+    if caminho.is_dir():
+        return str(caminho)
+    try:
+        from huggingface_hub import snapshot_download
+        return snapshot_download(MODELO, local_files_only=True)
+    except Exception:
+        return None
+
+
 def estado_servidor():
+    """Return the backend state the interface needs to show a useful hint."""
     from urllib.request import urlopen
+
+    if BACKEND == "mlx":
+        try:
+            import mlx_lm  # noqa: F401
+        except Exception:
+            return {
+                "online": False, "pronto": False, "modelos": [],
+                "dica": "MLX isn't installed. Run:  pip install -r requirements.txt",
+            }
+        if _mlx_local():
+            return {"online": True, "pronto": True, "modelos": [MODELO], "dica": ""}
+        return {
+            "online": True, "pronto": False, "modelos": [],
+            "dica": "Download the model once:  python scripts/download_models.py",
+        }
+
+    if BACKEND == "ollama":
+        try:
+            with urlopen(_url_nativa("api/tags"), timeout=3) as resposta:
+                modelos = [m["name"] for m in json.load(resposta)["models"]]
+        except Exception:
+            return {
+                "online": False, "pronto": False, "modelos": [],
+                "dica": "Ollama isn't running. Start it with:  ollama serve",
+            }
+        pronto = _instalado(modelos)
+        return {
+            "online": True, "pronto": pronto, "modelos": modelos,
+            "dica": "" if pronto else f"Pull the model first:  ollama pull {MODELO}",
+        }
 
     try:
         with urlopen(endpoint(SERVIDOR, "models"), timeout=3) as resposta:
             modelos = [m["id"] for m in json.load(resposta)["data"]]
-        return MODELO in modelos, modelos
     except Exception:
-        return False, []
+        return {
+            "online": False, "pronto": False, "modelos": [],
+            "dica": f"Can't reach the model server at {SERVIDOR}.",
+        }
+    return {
+        "online": True, "pronto": MODELO in modelos, "modelos": modelos,
+        "dica": "" if MODELO in modelos else f"The model {MODELO} isn't loaded on the server.",
+    }
+
+
+_mlx = None
+_mlx_lock = threading.Lock()
+
+
+def _chamar_mlx(mensagens, temperatura, max_tokens):
+    from mlx_lm import generate, load
+    from mlx_lm.sample_utils import make_sampler
+
+    global _mlx
+    with _mlx_lock:
+        if _mlx is None:
+            _mlx = load(MODELO)
+        modelo, tokenizador = _mlx
+        prompt = tokenizador.apply_chat_template(
+            mensagens, add_generation_prompt=True, tokenize=False,
+        )
+        texto = generate(
+            modelo, tokenizador, prompt=prompt, max_tokens=max_tokens,
+            sampler=make_sampler(temp=temperatura, top_p=0.95), verbose=False,
+        )
+    return texto, "stop"
+
+
+def _chamar_ollama(mensagens, temperatura, max_tokens):
+    payload = {
+        "model": MODELO,
+        "messages": mensagens,
+        "stream": False,
+        "format": "json",
+        "options": {
+            "temperature": temperatura,
+            "num_predict": max_tokens,
+            "num_ctx": NUM_CTX,
+        },
+    }
+    with solicitar(_url_nativa("api/chat"), None, payload) as resposta:
+        dados = json.load(resposta)
+    fim = dados.get("done_reason") or ("stop" if dados.get("done") else None)
+    return dados.get("message", {}).get("content", ""), fim
+
+
+def chamar_modelo(mensagens, temperatura=0.5):
+    if BACKEND == "mlx":
+        return _chamar_mlx(mensagens, temperatura, MAX_TOKENS)
+    if BACKEND == "ollama":
+        return _chamar_ollama(mensagens, temperatura, MAX_TOKENS)
+    return completar(
+        endpoint(SERVIDOR, "chat/completions"), None, MODELO,
+        mensagens, temperatura, MAX_TOKENS,
+    )
 
 
 def gerar(titulo, historia, voz, mood, resolucao, jobs, destino, emit):
@@ -119,7 +244,7 @@ def gerar(titulo, historia, voz, mood, resolucao, jobs, destino, emit):
     emit("narracao", f"Voice ready · {timing['duration']:.0f}s of audio", 22)
 
     emit("storyboard", "The model is directing the shots… this can take a few minutes", 26)
-    formato = (RAIZ / "referencias" / "formato-storyboard.md").read_text(encoding="utf-8")
+    formato = (RAIZ / "references" / "storyboard-format.md").read_text(encoding="utf-8")
     roteiro_numerado = "\n".join(f"{i}: {fala}" for i, fala in enumerate(falas))
     tipos = ", ".join(sorted(PLANOS))
     prompt = f"""Direct the 2D animation of the narration below without rewriting the narration.
@@ -139,10 +264,7 @@ Title: {titulo}
 Narration:
 {roteiro_numerado}"""
 
-    chamar = partial(
-        completar, endpoint(SERVIDOR, "chat/completions"), None, MODELO,
-        temperatura=0.5, max_tokens=MAX_TOKENS,
-    )
+    chamar = partial(chamar_modelo, temperatura=0.5)
 
     def verificar_plano(story):
         if isinstance(story.get("shots"), list):
