@@ -351,12 +351,23 @@ function voltarAoEditor() {
   $("#historia").focus();
 }
 
+function nomeCurto(modelo) {
+  const base = (modelo || "").split("/").pop();
+  const curto = base
+    .replace(/-MLX(?:[-_].*)?$/i, "")
+    .replace(/-(?:Instruct|Chat)(?:[-_].*)?$/i, "")
+    .replace(/-(?:\d+)bit$/i, "")
+    .replace(/-Uncensored(?:[-_].*)?$/i, "")
+    .replace(/^(Qwen[\d.]+)[-_]/i, "$1 ");
+  return curto || "model";
+}
+
 async function carregarConfig() {
   try {
     const resposta = await fetch("/api/config");
     const dados = await resposta.json();
     const nome = dados.backend === "mlx" ? "MLX" : dados.backend === "ollama" ? "Ollama" : "Model server";
-    const curto = (dados.modelo || "").split("/").pop();
+    const curto = nomeCurto(dados.modelo);
     conexao.className = `conexao ${dados.pronto ? "ok" : "ruim"}`;
     conexaoTexto.textContent = dados.pronto ? `${nome} · ${curto}` : `${nome} · setup needed`;
     conexao.title = `${dados.modelo} · ${dados.servidor}`;
