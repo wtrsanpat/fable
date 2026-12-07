@@ -23,8 +23,8 @@ import model_hub  # noqa: E402
 def main():
     parser = argparse.ArgumentParser(description="Download the Fable models")
     parser.add_argument(
-        "--model", default=model_hub.PADRAO,
-        help="qwen4-35b, qwen3-14b, qwen3-8b, or a Hugging Face repo id",
+        "--model", default=None,
+        help="qwen4-35b, qwen3-14b, qwen3-8b, or a Hugging Face repo id (default: use what is already here, else qwen3-8b)",
     )
     parser.add_argument("--no-model", action="store_true", help="skip the AI model")
     parser.add_argument("--no-voices", action="store_true", help="skip the Kokoro voices")
@@ -32,7 +32,13 @@ def main():
 
     if not args.no_model:
         escolhido = args.model
-        if not model_hub._entrada(escolhido):
+        if not escolhido:
+            atual = model_hub.estado_atual()
+            if atual["pronto"]:
+                print(f"Using {atual['nome']} at {atual['caminho']}")
+            else:
+                escolhido = model_hub.PADRAO
+        if escolhido and not model_hub._entrada(escolhido):
             # A repo id is accepted too; remember it for the studio.
             model_hub.selecionar(escolhido)
             print(f"Using {escolhido} (downloaded by the studio on first run)")

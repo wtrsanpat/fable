@@ -7,7 +7,6 @@ can be used instead. No LM Studio or Ollama is needed at runtime.
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
