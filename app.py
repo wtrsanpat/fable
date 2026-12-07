@@ -1,26 +1,30 @@
 """Local server for the story studio."""
 
 import asyncio
+import html
 import json
 import subprocess
 import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import model_hub
+import paths
 import ui_pipeline
 
-RAIZ = Path(__file__).resolve().parent
-VIDEOS = RAIZ / "videos"
-VIDEOS.mkdir(exist_ok=True)
+RAIZ = paths.APP_DIR
+paths.preparar()
+VIDEOS = paths.VIDEOS_DIR
 (RAIZ / "static").mkdir(exist_ok=True)
 
-app = FastAPI(title="Story Studio")
+app = FastAPI(title="Fable")
 JOBS = {}
 PREVIA = {}
 
@@ -34,17 +38,32 @@ class Pedido(BaseModel):
     jobs: int = 2
 
 
+class Escolha(BaseModel):
+    id: Optional[str] = None
+    caminho: Optional[str] = None
+
+
+class Descarga(BaseModel):
+    id: str
+
+
 @app.get("/api/config")
 def config():
     estado = ui_pipeline.estado_servidor()
+    modelo = model_hub.estado_atual()
     return {
         "pronto": estado["pronto"],
         "online": estado["online"],
         "dica": estado["dica"],
         "backend": ui_pipeline.BACKEND,
-        "modelo": ui_pipeline.MODELO,
+        "modelo": modelo["repo"] if modelo["pronto"] else modelo["nome"],
+        "modelo_id": modelo["id"],
+        "modelo_nome": modelo["nome"],
+        "modelo_caminho": modelo["caminho"] or "",
         "servidor": "" if ui_pipeline.BACKEND == "mlx" else ui_pipeline.SERVIDOR,
         "modelos": estado["modelos"],
+        "kokoro": model_hub.kokoro_pronto(),
+        "pasta_modelos": str(paths.MODELS_DIR),
         "moods": list(ui_pipeline.MOODS),
         "vozes": [
             {"id": chave, "nome": v["nome"], "rotulo": v["rotulo"]}
@@ -53,10 +72,71 @@ def config():
     }
 
 
+@app.get("/api/models")
+def modelos():
+    return model_hub.listar()
+
+
+@app.get("/api/models/status")
+def modelos_status():
+    return {
+        "download": model_hub.progresso(),
+        "atual": model_hub.estado_atual(),
+        "kokoro": model_hub.kokoro_pronto(),
+    }
+
+
+@app.post("/api/models/select")
+def selecionar_modelo(escolha: Escolha):
+    valor = escolha.caminho or escolha.id or ""
+    try:
+        atual = model_hub.selecionar(valor)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro)) from erro
+    return {"ok": True, "atual": atual, "config": model_hub.listar()}
+
+
+@app.post("/api/models/download")
+def baixar_modelo(descarga: Descarga):
+    try:
+        model_hub.baixar_modelo(descarga.id)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro)) from erro
+    except RuntimeError as erro:
+        raise HTTPException(409, str(erro)) from erro
+    return {"ok": True, "status": model_hub.progresso()}
+
+
+@app.post("/api/models/voices")
+def baixar_vozes():
+    try:
+        model_hub.baixar_vozes()
+    except RuntimeError as erro:
+        raise HTTPException(409, str(erro)) from erro
+    return {"ok": True, "status": model_hub.progresso()}
+
+
+@app.post("/api/models/locate")
+def localizar_modelo():
+    try:
+        caminho, cancelado = model_hub.escolher_pasta()
+    except RuntimeError as erro:
+        raise HTTPException(400, str(erro)) from erro
+    if cancelado:
+        return {"ok": False, "cancelado": True}
+    try:
+        atual = model_hub.selecionar(caminho)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro)) from erro
+    return {"ok": True, "atual": atual, "config": model_hub.listar()}
+
+
 @app.get("/api/voz/{voz}")
 def previa_voz(voz: str):
     if voz not in ui_pipeline.VOZES:
         raise HTTPException(404, "Voice not found")
+    if not model_hub.kokoro_pronto():
+        raise HTTPException(409, "Download the voices first")
     if voz not in PREVIA:
         PREVIA[voz] = ui_pipeline.amostra_voz(voz)
     return Response(PREVIA[voz], media_type="audio/wav", headers={"Cache-Control": "public, max-age=3600"})
@@ -70,6 +150,8 @@ def gerar(pedido: Pedido):
         raise HTTPException(400, "Write a title")
     if not 1 <= pedido.jobs <= 8:
         raise HTTPException(400, "Invalid jobs")
+    if not model_hub.kokoro_pronto():
+        raise HTTPException(409, "Download the voices in the model panel first")
 
     estado = ui_pipeline.estado_servidor()
     if not estado["pronto"]:
@@ -141,8 +223,6 @@ def revelar(job_id: str):
 
 @app.get("/setup")
 def setup_guide():
-    import html
-
     texto = (RAIZ / "SETUP.md").read_text(encoding="utf-8")
     return Response(
         "<!doctype html><meta charset='utf-8'><title>Fable setup</title>"

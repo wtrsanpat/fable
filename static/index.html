@@ -82,6 +82,29 @@ But the crumbs pointed backwards, not forwards."></textarea>
     </section>
 
     <aside class="lateral">
+      <section class="cartao modelo-cartao">
+        <div class="cartao-cabeca compacta">
+          <span class="passo">01</span>
+          <div>
+            <h3>AI model</h3>
+            <p class="ajuda">Runs on this Mac with Apple MLX. Pick what fits your memory.</p>
+          </div>
+        </div>
+        <div class="modelos" id="modelos"></div>
+        <div class="modelo-rodape">
+          <button class="link" id="modelo-pasta" type="button">Use a model folder…</button>
+          <span class="modelo-caminho" id="modelo-caminho"></span>
+        </div>
+        <div class="descarga escondido" id="descarga">
+          <div class="descarga-topo">
+            <span id="descarga-texto">Downloading…</span>
+            <span id="descarga-pct">0%</span>
+          </div>
+          <div class="barra fina"><div class="barra-fill" id="descarga-barra"></div></div>
+        </div>
+        <div class="kokoro-status" id="kokoro-status"></div>
+      </section>
+
       <section class="cartao">
         <div class="cartao-cabeca compacta">
           <span class="passo">02</span>

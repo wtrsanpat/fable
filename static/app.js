@@ -22,7 +22,8 @@ Seven thirty-eight: Mr. Jorge in his slippers takes the last bread.
 He saw me, grabbed his coffee and wrote: internal consumption.`,
 };
 
-const estado = { voz: "female", mood: "mystery", resolucao: 720, job: null, audio: null, tocando: null };
+const estado = { voz: "female", mood: "mystery", resolucao: 720, job: null, audio: null, tocando: null, modeloPronto: false };
+const estadoModelos = { itens: [], atual: null, kokoro: false, timer: null };
 const ORDEM = ["narracao", "storyboard", "render", "final"];
 const TITULOS = {
   narracao: "Giving voice to the story",
@@ -200,6 +201,181 @@ function renderMoods(moods) {
   }
 }
 
+/* ---------- models ---------- */
+
+function renderKokoro() {
+  const el = $("#kokoro-status");
+  el.innerHTML = "";
+  const ponto = document.createElement("span");
+  ponto.className = "kokoro-ponto" + (estadoModelos.kokoro ? " ok" : "");
+  const texto = document.createElement("span");
+  texto.textContent = estadoModelos.kokoro ? "Voices ready · Kokoro" : "Voices not downloaded";
+  el.append(ponto, texto);
+  if (!estadoModelos.kokoro) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "link";
+    botao.textContent = "Download 340 MB";
+    botao.addEventListener("click", baixarVozes);
+    el.appendChild(botao);
+  }
+}
+
+function renderDescarga(d) {
+  const caixa = $("#descarga");
+  if (!d || !d.ativo) {
+    caixa.classList.add("escondido");
+    return;
+  }
+  caixa.classList.remove("escondido");
+  const modelo = estadoModelos.itens.find((m) => m.id === d.id);
+  $("#descarga-texto").textContent =
+    d.mensagem || (d.tipo === "kokoro" ? "Downloading the voices…" : `Downloading ${modelo ? modelo.nome : "the model"}…`);
+  const pct = Math.max(0, Math.min(100, Number(d.pct) || 0));
+  $("#descarga-pct").textContent = `${Math.round(pct)}%`;
+  $("#descarga-barra").style.width = `${pct}%`;
+}
+
+function renderModelos(dados) {
+  estadoModelos.itens = dados.itens || [];
+  estadoModelos.atual = dados.atual || null;
+  estadoModelos.kokoro = !!dados.kokoro;
+  const box = $("#modelos");
+  box.innerHTML = "";
+  const baixando = dados.download && dados.download.ativo ? dados.download.id : null;
+  for (const m of estadoModelos.itens) {
+    const pronto = !!m.instalado;
+    const ativo = !!dados.atual && dados.atual.id === m.id;
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "modelo-opcao" + (ativo ? " ativo" : "") + (pronto ? " pronto" : "") +
+      (baixando === m.id ? " baixando" : "");
+    botao.dataset.id = m.id;
+    const acao = baixando === m.id ? "Downloading" : ativo ? "Active" : pronto ? "Use" : "Download";
+    botao.innerHTML = `
+      <span class="modelo-radio" aria-hidden="true"></span>
+      <span class="modelo-info">
+        <span class="modelo-nome"></span>
+        <span class="modelo-meta"></span>
+      </span>
+      <span class="modelo-acao"></span>`;
+    $(".modelo-nome", botao).textContent = m.nome;
+    const nivel = document.createElement("span");
+    nivel.className = "modelo-nivel";
+    nivel.textContent = m.nivel;
+    $(".modelo-nome", botao).appendChild(nivel);
+    $(".modelo-meta", botao).textContent = `${m.ram} RAM · ${m.tamanho}`;
+    $(".modelo-acao", botao).textContent = acao;
+    botao.title = m.nota;
+    botao.addEventListener("click", () => {
+      if (!pronto) return iniciarDescarga(m.id);
+      if (!ativo) return escolherModelo(m.id);
+    });
+    box.appendChild(botao);
+  }
+  const caminho = dados.atual && dados.atual.custom ? dados.atual.caminho || "" : "";
+  $("#modelo-caminho").textContent = caminho;
+  $("#modelo-caminho").title = caminho;
+  renderKokoro();
+  renderDescarga(dados.download);
+}
+
+async function carregarModelos() {
+  try {
+    const resposta = await fetch("/api/models");
+    if (!resposta.ok) return;
+    renderModelos(await resposta.json());
+  } catch { /* the config poll will retry */ }
+}
+
+async function escolherModelo(id) {
+  try {
+    const resposta = await fetch("/api/models/select", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(dados.detail || "Couldn't select that model.");
+    renderModelos(dados.config);
+    await carregarConfig();
+    toast(`${dados.atual.nome} selected.`);
+  } catch (erro) {
+    toast(erro.message);
+  }
+}
+
+function acompanharDescarga() {
+  clearInterval(estadoModelos.timer);
+  estadoModelos.timer = setInterval(async () => {
+    try {
+      const resposta = await fetch("/api/models/status");
+      const dados = await resposta.json();
+      renderDescarga(dados.download);
+      if (!dados.download.ativo) {
+        clearInterval(estadoModelos.timer);
+        estadoModelos.timer = null;
+        if (dados.download.erro) toast(`Download failed: ${dados.download.erro}`);
+        else if (dados.download.concluido) toast(dados.download.mensagem || "Download complete.");
+        await carregarModelos();
+        await carregarConfig();
+      }
+    } catch { /* keep polling while the server writes files */ }
+  }, 900);
+}
+
+async function iniciarDescarga(id) {
+  try {
+    const resposta = await fetch("/api/models/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(dados.detail || "Couldn't start the download.");
+    const modelo = estadoModelos.itens.find((m) => m.id === id);
+    toast(`${modelo ? modelo.nome : "Model"} download started.`);
+    renderDescarga(dados.status);
+    acompanharDescarga();
+  } catch (erro) {
+    toast(erro.message);
+  }
+}
+
+async function baixarVozes() {
+  try {
+    const resposta = await fetch("/api/models/voices", { method: "POST" });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(dados.detail || "Couldn't start the voice download.");
+    toast("Downloading the Kokoro voices.");
+    renderDescarga(dados.status);
+    acompanharDescarga();
+  } catch (erro) {
+    toast(erro.message);
+  }
+}
+
+async function escolherPasta() {
+  const botao = $("#modelo-pasta");
+  const original = botao.textContent;
+  botao.disabled = true;
+  botao.textContent = "Choose a folder…";
+  try {
+    const resposta = await fetch("/api/models/locate", { method: "POST" });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(dados.detail || "Couldn't open the folder picker.");
+    if (dados.cancelado) return;
+    renderModelos(dados.config);
+    await carregarConfig();
+    toast(`${dados.atual.nome} selected.`);
+  } catch (erro) {
+    toast(erro.message);
+  } finally {
+    botao.disabled = false;
+    botao.textContent = original;
+  }
+}
+
 function renderResolucao() {
   $$("#resolucao button").forEach((b) => {
     b.classList.toggle("ativo", Number(b.dataset.res) === estado.resolucao);
@@ -264,6 +440,14 @@ async function gerar() {
   if (!titulo) return toast("Give the story a title.");
   if (lista.length < 4) return toast("Write at least 4 sentences.");
   if (lista.length > 80) return toast("The story has too many sentences. Use up to 80.");
+  if (!estadoModelos.kokoro) {
+    $(".modelo-cartao").scrollIntoView({ behavior: "smooth", block: "center" });
+    return toast("Download the voices in the model panel first.");
+  }
+  if (!estado.modeloPronto) {
+    $(".modelo-cartao").scrollIntoView({ behavior: "smooth", block: "center" });
+    return toast(aviso.textContent || "Download or pick a model first.");
+  }
 
   salvar();
   limparProgresso();
@@ -367,17 +551,20 @@ async function carregarConfig() {
     const resposta = await fetch("/api/config");
     const dados = await resposta.json();
     const nome = dados.backend === "mlx" ? "MLX" : dados.backend === "ollama" ? "Ollama" : "Model server";
-    const curto = nomeCurto(dados.modelo);
+    const curto = nomeCurto(dados.modelo_nome || dados.modelo);
+    estado.modeloPronto = !!dados.pronto;
     conexao.className = `conexao ${dados.pronto ? "ok" : "ruim"}`;
     conexaoTexto.textContent = dados.pronto ? `${nome} · ${curto}` : `${nome} · setup needed`;
-    conexao.title = `${dados.modelo} · ${dados.servidor}`;
+    conexao.title = `${dados.modelo_nome || dados.modelo} · ${dados.modelo_caminho || dados.servidor || ""}`;
     aviso.textContent = dados.pronto ? "" : dados.dica;
+    estadoModelos.kokoro = !!dados.kokoro;
+    renderKokoro();
     renderVozes(dados.vozes);
     renderMoods(dados.moods);
   } catch {
     conexao.className = "conexao ruim";
     conexaoTexto.textContent = "local server offline";
-    aviso.textContent = "Start the studio with Open Studio.command.";
+    aviso.textContent = "Start the studio again from the Fable app.";
   }
 }
 
@@ -404,6 +591,7 @@ $("#limpar").addEventListener("click", () => {
 $("#gerar").addEventListener("click", gerar);
 $("#voltar-editor").addEventListener("click", voltarAoEditor);
 $("#novo").addEventListener("click", voltarAoEditor);
+$("#modelo-pasta").addEventListener("click", escolherPasta);
 
 $("#comecar").addEventListener("click", () => {
   const editor = document.querySelector(".editor");
@@ -424,4 +612,5 @@ renderMoods();
 renderResolucao();
 ligarResolucao();
 atualizarContagem();
+carregarModelos();
 carregarConfig();

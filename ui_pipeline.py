@@ -11,10 +11,14 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
-RAIZ = Path(__file__).resolve().parent
+import model_hub
+import paths
+
+RAIZ = paths.APP_DIR
 RENDERER = RAIZ / "renderer"
-sys.path.insert(0, str(RENDERER))
-os.environ["PYTHONPATH"] = str(RENDERER)
+if RENDERER.is_dir():
+    sys.path.insert(0, str(RENDERER))
+    os.environ["PYTHONPATH"] = str(RENDERER)
 
 from engine.timing import sentences
 from gerar_video import PLANOS, comando_motor, gerar_json, gravar_json, validar_storyboard
@@ -25,7 +29,6 @@ from qwen_api import completar, endpoint, solicitar
 # Ollama, no separate app. Any OpenAI-compatible server still works: set
 # QWEN_API=openai and QWEN_SERVIDOR=http://localhost:1234/v1
 BACKEND = os.environ.get("QWEN_API", "mlx").strip().lower()
-LMSTUDIO = Path("~/.lmstudio/models").expanduser()
 
 
 def _eh_qwen4(config):
@@ -49,23 +52,19 @@ def _eh_qwen4_moe(config):
 
 def _qwen4_local():
     """Find any Qwen4 MLX build already installed by LM Studio."""
-    if not LMSTUDIO.is_dir():
-        return None
-    for arquivo in LMSTUDIO.glob("*/*/config.json"):
-        try:
-            config = json.loads(arquivo.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if _eh_qwen4(config):
-            return arquivo.parent
-    return None
+    return model_hub.detectar_qwen4_local()
 
 
-_MLX_LOCAL = _qwen4_local()
-MODELO = os.environ.get("QWEN_MODELO") or (
-    (str(_MLX_LOCAL) if _MLX_LOCAL else "mlx-community/Qwen2.5-7B-Instruct-4bit")
-    if BACKEND == "mlx" else "qwen2.5:7b"
-)
+def modelo_atual():
+    """The model selected in the studio, ready to show or load."""
+    return model_hub.estado_atual()
+
+
+def nome_modelo():
+    """A folder path or Hugging Face id for the selected model."""
+    return modelo_atual()["repo"]
+
+
 SERVIDOR = os.environ.get("QWEN_SERVIDOR", "http://localhost:11434")
 MAX_TOKENS = int(os.environ.get("QWEN_MAX_TOKENS", "8192"))
 NUM_CTX = int(os.environ.get("QWEN_NUM_CTX", "16384"))
@@ -91,10 +90,13 @@ def _motor_kokoro():
     global _kokoro
     if _kokoro is None:
         from kokoro_onnx import Kokoro
-        _kokoro = Kokoro(
-            str(RAIZ / "models" / "kokoro" / "kokoro-v1.0.onnx"),
-            str(RAIZ / "models" / "kokoro" / "voices-v1.0.bin"),
-        )
+        onnx = model_hub.arquivo_kokoro("kokoro-v1.0.onnx")
+        vozes = model_hub.arquivo_kokoro("voices-v1.0.bin")
+        if not onnx or not vozes:
+            raise RuntimeError(
+                "The voices aren't downloaded yet. Open the model panel and download them."
+            )
+        _kokoro = Kokoro(str(onnx), str(vozes))
     return _kokoro
 
 
@@ -130,20 +132,14 @@ def _url_nativa(recurso):
 
 
 def _instalado(modelos):
-    if MODELO in modelos:
+    nome = nome_modelo()
+    if nome in modelos:
         return True
-    return ":" not in MODELO and f"{MODELO}:latest" in modelos
+    return ":" not in nome and f"{nome}:latest" in modelos
 
 
 def _mlx_local():
-    caminho = Path(MODELO).expanduser()
-    if caminho.is_dir():
-        return str(caminho)
-    try:
-        from huggingface_hub import snapshot_download
-        return snapshot_download(MODELO, local_files_only=True)
-    except Exception:
-        return None
+    return modelo_atual()["caminho"]
 
 
 def estado_servidor():
@@ -158,11 +154,17 @@ def estado_servidor():
                 "online": False, "pronto": False, "modelos": [],
                 "dica": "MLX isn't installed. Run:  pip install -r requirements.txt",
             }
-        if _mlx_local():
-            return {"online": True, "pronto": True, "modelos": [MODELO], "dica": ""}
+        modelo = modelo_atual()
+        if not model_hub.kokoro_pronto():
+            return {
+                "online": True, "pronto": False, "modelos": [],
+                "dica": "Download the voices in the model panel first.",
+            }
+        if modelo["pronto"]:
+            return {"online": True, "pronto": True, "modelos": [modelo["nome"]], "dica": ""}
         return {
             "online": True, "pronto": False, "modelos": [],
-            "dica": "Download the model once:  python scripts/download_models.py",
+            "dica": f"Download {modelo['nome']} in the model panel, or use a folder you already have.",
         }
 
     if BACKEND == "ollama":
@@ -177,7 +179,7 @@ def estado_servidor():
         pronto = _instalado(modelos)
         return {
             "online": True, "pronto": pronto, "modelos": modelos,
-            "dica": "" if pronto else f"Pull the model first:  ollama pull {MODELO}",
+            "dica": "" if pronto else f"Pull the model first:  ollama pull {nome_modelo()}",
         }
 
     try:
@@ -188,9 +190,10 @@ def estado_servidor():
             "online": False, "pronto": False, "modelos": [],
             "dica": f"Can't reach the model server at {SERVIDOR}.",
         }
+    nome = nome_modelo()
     return {
-        "online": True, "pronto": MODELO in modelos, "modelos": modelos,
-        "dica": "" if MODELO in modelos else f"The model {MODELO} isn't loaded on the server.",
+        "online": True, "pronto": nome in modelos, "modelos": modelos,
+        "dica": "" if nome in modelos else f"The model {nome} isn't loaded on the server.",
     }
 
 
@@ -228,12 +231,14 @@ def _chamar_mlx(mensagens, temperatura, max_tokens):
 
     global _mlx
     with _mlx_lock:
-        if _mlx is None:
-            caminho = _mlx_local()
-            if not caminho:
-                raise RuntimeError("The model isn't downloaded. Run: python scripts/download_models.py")
-            _mlx = load(caminho, model_config=_mlx_model_config(caminho))
-        modelo, tokenizador = _mlx
+        caminho = _mlx_local()
+        if not caminho:
+            raise RuntimeError(
+                "The model isn't downloaded yet. Choose one in the model panel."
+            )
+        if _mlx is None or _mlx[0] != caminho:
+            _mlx = (caminho, load(caminho, model_config=_mlx_model_config(caminho)))
+        _, (modelo, tokenizador) = _mlx
         try:
             prompt = tokenizador.apply_chat_template(
                 mensagens, add_generation_prompt=True, tokenize=False,
@@ -252,7 +257,7 @@ def _chamar_mlx(mensagens, temperatura, max_tokens):
 
 def _chamar_ollama(mensagens, temperatura, max_tokens):
     payload = {
-        "model": MODELO,
+        "model": nome_modelo(),
         "messages": mensagens,
         "stream": False,
         "format": "json",
@@ -274,7 +279,7 @@ def chamar_modelo(mensagens, temperatura=0.5):
     if BACKEND == "ollama":
         return _chamar_ollama(mensagens, temperatura, MAX_TOKENS)
     return completar(
-        endpoint(SERVIDOR, "chat/completions"), None, MODELO,
+        endpoint(SERVIDOR, "chat/completions"), None, nome_modelo(),
         mensagens, temperatura, MAX_TOKENS,
     )
 
@@ -293,6 +298,8 @@ def gerar(titulo, historia, voz, mood, resolucao, jobs, destino, emit):
         raise ValueError("Invalid soundtrack mood")
     if resolucao not in (720, 1080):
         raise ValueError("Invalid resolution")
+    if not model_hub.kokoro_pronto():
+        raise ValueError("Download the voices in the model panel before generating.")
 
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "script.txt").write_text("\n".join(falas) + "\n", encoding="utf-8")

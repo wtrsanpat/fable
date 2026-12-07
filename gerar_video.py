@@ -111,6 +111,8 @@ def validar_storyboard(story, numero_de_falas):
 
 
 def comando_motor(*argumentos):
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--engine", *map(str, argumentos)]
     return [sys.executable, "-B", "-m", "engine", *map(str, argumentos)]
 
 

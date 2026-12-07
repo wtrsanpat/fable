@@ -1,53 +1,94 @@
 # Setup guide
 
-This guide is written for a person **or an AI agent** setting Fable up from a
-fresh clone. Follow it top to bottom; every step has a way to check that it
-worked.
+This guide is written for a person **or an AI agent** setting Fable up from the
+DMG or from a fresh clone. Follow it top to bottom; every step has a way to
+check that it worked.
 
-Fable runs entirely on your machine. It needs **Python**, **FFmpeg**, and an
-**Apple Silicon Mac**. The Qwen model runs inside the project with Apple MLX —
-there is no LM Studio, no Ollama, and no cloud service to install or start.
+Fable runs entirely on your machine. It needs **FFmpeg** and an **Apple Silicon
+Mac**. The model runs inside the app with Apple MLX — there is no LM Studio, no
+Ollama, and no cloud service to install or start.
 
 ---
 
-## 1. Check the basics
+## 1. Install the app (recommended)
+
+1. Download `Fable-0.3.0-arm64.dmg` from the repository's **Releases** page.
+2. Open the DMG and drag **Fable** onto the **Applications** shortcut.
+3. Open **Fable** from Applications. On the first open macOS warns that the app
+   is not notarized: right-click **Fable** → **Open** → **Open**.
+4. If Fable says FFmpeg is missing, install it:
+
+   ```bash
+   brew install ffmpeg
+   ```
+
+5. In the **AI model** panel, choose a model and press **Download**. The three
+   options are:
+
+   | Model | Memory | Download |
+   |---|---|---|
+   | Qwen4 35B-A3B | 48 GB | 32 GB |
+   | Qwen3 14B | 16 GB | 8.3 GB |
+   | Qwen3 8B | 8 GB | 4.6 GB |
+
+   The panel shows a live percentage and an **Active** badge when the model is
+   ready. You can switch models later without restarting.
+
+6. If the panel says **Voices not downloaded**, press **Download 340 MB**.
+   Kokoro stores the voices in the same data folder.
+
+No terminal is needed after this point.
+
+### Use a model you already have
+
+Press **Use a model folder…** in the model panel. A native macOS folder picker
+opens. Choose the folder that contains `config.json`, the tokenizer files and
+the `.safetensors` weights. Fable validates the folder and uses it immediately.
+
+Qwen4 MoE builds already installed by LM Studio under
+`~/.lmstudio/models/*/*/` are detected automatically on first run.
+
+### Where your files live
+
+`~/Library/Application Support/Fable/`
+
+```
+models/       downloaded models and Kokoro voices
+videos/       one folder per generated video
+settings.json the selected model
+fable.log     app log, useful when something fails
+```
+
+Set `FABLE_HOME` before launching to move this folder somewhere else.
+
+---
+
+## 2. Check the basics
 
 ```bash
 uname -m              # must print arm64
-python3 --version     # need 3.12 or newer
-git --version
-```
-
-`uname -m` must say `arm64`. MLX does not run on Intel Macs.
-
-If Python is missing or older than 3.12, install it first
-(`brew install python@3.12` on macOS).
-
-## 2. Install FFmpeg
-
-```bash
-brew install ffmpeg
-```
-
-Check:
-
-```bash
+sw_vers -productVersion
 ffmpeg -version | head -1
 ffprobe -version | head -1
 ```
 
-Both commands must print a version. Fable uses `libx264` and `ffprobe`.
+`uname -m` must say `arm64`. MLX does not run on Intel Macs. Both FFmpeg
+commands must print a version; Fable uses `libx264` and `ffprobe`.
 
-## 3. Install the Python app
+---
 
-From the project folder:
+## 3. Run from source (developers)
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python fable_app.py
 ```
+
+`fable_app.py` picks a free port and opens the browser. The terminal is the
+log.
 
 Check the imports:
 
@@ -57,39 +98,33 @@ python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, s
 
 You should see `ok`.
 
-## 4. Download the models
+You can also download models before opening the app:
 
 ```bash
-python scripts/download_models.py
+python scripts/download_models.py                       # Qwen3 8B + voices
+python scripts/download_models.py --model qwen3-14b
+python scripts/download_models.py --model qwen4-35b
+python scripts/download_models.py --no-model             # voices only
 ```
-
-This installs two pieces:
-
-- **Qwen2.5 7B** (~4.5 GB) from Hugging Face. If any Qwen4 MLX build already
-  exists (for example in LM Studio), Fable uses that build and skips this
-  download.
-- **Kokoro voices** (~340 MB) into `models/kokoro/`.
 
 Any Qwen4 MLX build works — 2-bit through 8-bit, 35B or another size. To pick
 one explicitly, set `QWEN_MODELO` to its folder or Hugging Face repo id.
 
-Check that the model is available:
+Check the selected model and voices without the browser:
 
 ```bash
-python -c "import ui_pipeline; print(ui_pipeline.MODELO); print(ui_pipeline._mlx_local())"
+python - <<'PY'
+import model_hub
+print(model_hub.estado_atual())
+print("voices:", model_hub.kokoro_pronto())
+PY
 ```
 
-Both lines must print a path, not `None`.
+Both the model path and `voices: True` must be present.
 
-Check Kokoro:
+---
 
-```bash
-ls -lh models/kokoro
-```
-
-You should see `kokoro-v1.0.onnx` and `voices-v1.0.bin`.
-
-## 5. Run the studio
+## 4. Run the studio from source
 
 ```bash
 uvicorn app:app --host 127.0.0.1 --port 8765
@@ -99,20 +134,17 @@ Open <http://127.0.0.1:8765>. The status pill in the header should read
 **MLX · model-name**.
 
 The first time you generate, the model loads into memory. That takes a few
-seconds; later generations reuse it.
+seconds to a minute; later generations reuse it.
 
 ### Optional environment variables
 
-```bash
-QWEN_MODELO=mlx-community/Qwen2.5-14B-Instruct-4bit \
-uvicorn app:app --host 127.0.0.1 --port 8765
-```
-
 | Variable | Default | Meaning |
 |---|---|---|
+| `FABLE_HOME` | `~/Library/Application Support/Fable` | Models, videos and settings |
 | `QWEN_API` | `mlx` | `mlx` runs in-process; `openai` uses another server |
-| `QWEN_MODELO` | auto | Qwen4 MLX build in LM Studio if present, else `mlx-community/Qwen2.5-7B-Instruct-4bit` |
+| `QWEN_MODELO` | selected in the panel | A model folder or Hugging Face repo id |
 | `QWEN_MAX_TOKENS` | `8192` | Maximum output tokens |
+| `FABLE_NO_BROWSER` | unset | Set to `1` to stop the launcher opening a browser |
 
 If you already have an MLX model on disk, point at the folder:
 
@@ -127,12 +159,14 @@ QWEN_API=openai QWEN_SERVIDOR=http://localhost:1234/v1 QWEN_MODELO=your-model \
 uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-## 6. Verify end to end
+---
+
+## 5. Verify end to end
 
 1. Paste a short story (4–80 sentences, one per line).
 2. Pick **Female** or **Male** and press the preview button — you should hear a
    voice.
-3. Press **Make the video**.
+3. Press **Generate video**.
 4. The progress screen should move through Voice → Direction → Render → Final.
 5. The result screen should play a video with narration.
 
@@ -142,39 +176,72 @@ You can also check the backend without the browser:
 
 ```bash
 curl -s http://127.0.0.1:8765/api/config
+curl -s http://127.0.0.1:8765/api/models
 ```
 
-A ready server returns `"pronto": true` and `"backend": "mlx"`.
+A ready server returns `"pronto": true`, `"backend": "mlx"`, `"kokoro": true`
+and the selected model in `modelo_nome`.
 
-## 7. The one-click launcher (macOS)
+---
 
-Double-click **`Open Studio.command`**. On first run it creates `.venv`,
-installs dependencies, downloads Qwen and Kokoro, and opens the browser. On
-later runs it just starts the studio.
-
-If macOS blocks it, right-click → **Open**, or run:
+## 6. Build the Mac app and DMG
 
 ```bash
-chmod +x "Open Studio.command"
-./"Open Studio.command"
+pip install pyinstaller
+python scripts/make_icon.py
+pyinstaller Fable.spec --noconfirm --clean
+./scripts/build_dmg.sh
 ```
 
-## 8. Troubleshooting
+Output:
+
+```
+dist/Fable.app
+dist/Fable-0.3.0-arm64.dmg
+```
+
+The build is ad-hoc signed. macOS on another Mac will ask for right-click →
+Open. For public distribution, sign with a Developer ID and notarize:
+
+```bash
+codesign --deep --force --options runtime --sign "Developer ID Application: …" dist/Fable.app
+xcrun notarytool submit dist/Fable-0.3.0-arm64.dmg --keychain-profile fable --wait
+xcrun stapler staple dist/Fable-0.3.0-arm64.dmg
+```
+
+The frozen app was verified with these checks:
+
+```bash
+dist/Fable.app/Contents/MacOS/Fable --engine sentences /tmp/project
+dist/Fable.app/Contents/MacOS/Fable --check-model
+FABLE_NO_BROWSER=1 dist/Fable.app/Contents/MacOS/Fable
+```
+
+`--engine` runs the renderer in the bundled process, and `--check-model` loads
+the selected model and answers one prompt.
+
+---
+
+## 7. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
+| macOS says the app is damaged or unidentified | Right-click the app → **Open**; the build is not notarized |
 | `uname -m` is not `arm64` | MLX needs an Apple Silicon Mac; use `QWEN_API=openai` with another server |
-| Status pill says **setup needed** | Run `python scripts/download_models.py` |
+| Header says **setup needed** | Open the model panel and download a model, or use a folder |
+| Voice preview is silent | Download the voices in the model panel |
 | `ModuleNotFoundError: mlx_lm` | Run `python -m pip install -r requirements.txt` inside `.venv` |
-| `FFmpeg is required` | Install FFmpeg (step 2) |
-| Voice preview is silent | Check the browser tab is not muted; the first preview takes a few seconds |
-| Model load is slow | The first run reads ~4.5 GB from disk; later runs reuse it |
-| Generation is slow | Use 720p, reduce `jobs`, or use a smaller model |
-| Out of memory | Close other apps or use a smaller model such as `mlx-community/Qwen2.5-3B-Instruct-4bit` |
+| `FFmpeg is required` | `brew install ffmpeg` |
+| Download stops at 99% | It is unpacking the last files; wait for **Ready** |
+| Model load is slow | The first run reads several GB from disk; later runs reuse it |
+| Out of memory | Close other apps or switch to Qwen3 8B |
+| Generation is slow | Use 720p; a smaller model starts and runs faster |
 | Render fails on `awning` | Update to the current code; the app normalizes this automatically |
 
-Logs from the render are saved in `videos/<run>/plan.log` and next to
-`story.json`.
+Logs are in `~/Library/Application Support/Fable/fable.log` and in each
+`videos/<run>/` folder (`plan.log`, `storyboard*.txt`).
+
+---
 
 ## Agent checklist
 
@@ -182,13 +249,21 @@ Copy this into your agent so it can verify the install:
 
 ```
 - [ ] uname -m prints arm64
-- [ ] python3 --version is >= 3.12
 - [ ] ffmpeg -version and ffprobe -version work
-- [ ] .venv exists and `python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, soundfile"` passes
-- [ ] `python -c "import ui_pipeline; print(ui_pipeline._mlx_local())"` prints a path
-- [ ] models/kokoro/kokoro-v1.0.onnx and voices-v1.0.bin exist
-- [ ] curl -s http://127.0.0.1:8765/api/config returns "pronto": true and "backend": "mlx"
+- [ ] Fable.app exists in /Applications (or the DMG was mounted)
+- [ ] curl -s http://127.0.0.1:<port>/api/config returns "pronto": true and "backend": "mlx"
+- [ ] curl -s http://127.0.0.1:<port>/api/models shows the chosen model with "instalado": true
+- [ ] "kokoro": true in /api/config
 - [ ] A 4-sentence story renders a playable video
 ```
 
-Do not commit `.venv/`, `models/` or `videos/`; they are git-ignored.
+From source, also check:
+
+```
+- [ ] .venv exists and `python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, soundfile"` passes
+- [ ] `python -c "import model_hub; print(model_hub.estado_atual()['caminho'])"` prints a path
+- [ ] `python -c "import model_hub; print(model_hub.kokoro_pronto())"` prints True
+```
+
+Do not commit `.venv/`, `build/`, `dist/`, `models/` or `videos/`; they are
+git-ignored.
