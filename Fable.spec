@@ -28,7 +28,8 @@ hiddenimports = [
 ]
 
 binaries = []
-for pacote in ("mlx", "mlx_lm", "onnxruntime", "skia", "kokoro_onnx", "huggingface_hub"):
+for pacote in ("mlx", "mlx_lm", "onnxruntime", "skia", "kokoro_onnx", "huggingface_hub",
+               "espeakng_loader", "phonemizer"):
     try:
         d, b, h = collect_all(pacote)
         datas += d
@@ -37,8 +38,17 @@ for pacote in ("mlx", "mlx_lm", "onnxruntime", "skia", "kokoro_onnx", "huggingfa
     except Exception:
         pass
 
+# espeakng_loader finds its library and voice data next to its own __file__.
+import espeakng_loader  # noqa: E402
+
+_pasta_espeak = Path(espeakng_loader.__file__).parent
+for _lib in _pasta_espeak.glob("libespeak-ng*.dylib"):
+    if not any(Path(origem) == _lib for origem, _ in binaries):
+        binaries.append((str(_lib), "espeakng_loader"))
+
 hiddenimports += collect_submodules("mlx_lm.models")
 hiddenimports += collect_submodules("engine")
+hiddenimports += collect_submodules("phonemizer")
 
 a = Analysis(
     ["fable_app.py"],
