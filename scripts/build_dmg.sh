@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP="dist/Fable.app"
-VERSION="0.3.0"
+VERSION="0.3.1"
 DMG="dist/Fable-${VERSION}-arm64.dmg"
 STAGE="build/dmg"
 

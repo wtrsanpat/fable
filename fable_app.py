@@ -1,12 +1,12 @@
 """Fable launcher: the macOS app and the engine subprocess live here.
 
 Packaged with PyInstaller, the same binary does three jobs:
-  (no args)      start the local studio server and open the browser
+  (no args)      start the local studio server and open the native window
   --engine ...   run one engine command in a child process
   --multiprocessing-fork ...   handled by Python's spawn start method
 
-Set FABLE_HOME to keep models and videos somewhere other than
-~/Library/Application Support/Fable.
+Set FABLE_NO_BROWSER to keep the server headless, or --browser to use the
+default browser instead of the app window.
 """
 
 import multiprocessing
@@ -40,15 +40,37 @@ def _porta_livre():
         return s.getsockname()[1]
 
 
-def _abrir_quando_pronto(porta):
-    if os.environ.get("FABLE_NO_BROWSER"):
-        return
-    for _ in range(120):
+def _esperar_servidor(porta):
+    for _ in range(240):
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", porta)) == 0:
-                webbrowser.open(f"http://127.0.0.1:{porta}")
-                return
+                return True
         time.sleep(0.25)
+    return False
+
+
+def _abrir_no_navegador(porta):
+    threading.Thread(
+        target=lambda: (_esperar_servidor(porta),
+                        webbrowser.open(f"http://127.0.0.1:{porta}")),
+        daemon=True,
+    ).start()
+
+
+def _abrir_janela(porta):
+    """Show the studio in its own window, like any other Mac app."""
+    import webview
+
+    webview.create_window(
+        "Fable",
+        f"http://127.0.0.1:{porta}",
+        width=1280,
+        height=880,
+        min_size=(960, 620),
+        background_color="#12100E",
+    )
+    webview.start()
+    return True
 
 
 def _rodar_engine(argumentos):
@@ -87,9 +109,31 @@ def main():
     from app import app
 
     porta = _porta_livre()
-    threading.Thread(target=_abrir_quando_pronto, args=(porta,), daemon=True).start()
     print(f"Fable is starting at http://127.0.0.1:{porta}", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=porta, log_level="warning", access_log=False)
+
+    servidor = threading.Thread(
+        target=uvicorn.run,
+        args=(app,),
+        kwargs={"host": "127.0.0.1", "port": porta, "log_level": "warning", "access_log": False},
+        daemon=True,
+    )
+    servidor.start()
+    _esperar_servidor(porta)
+
+    if os.environ.get("FABLE_NO_BROWSER"):
+        servidor.join()
+        return
+    if "--browser" in sys.argv:
+        _abrir_no_navegador(porta)
+        servidor.join()
+        return
+
+    try:
+        _abrir_janela(porta)
+    except Exception as erro:
+        print(f"No native window ({erro}); falling back to the browser.", flush=True)
+        _abrir_no_navegador(porta)
+        servidor.join()
 
 
 if __name__ == "__main__":

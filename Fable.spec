@@ -29,7 +29,7 @@ hiddenimports = [
 
 binaries = []
 for pacote in ("mlx", "mlx_lm", "onnxruntime", "skia", "kokoro_onnx", "huggingface_hub",
-               "espeakng_loader", "phonemizer"):
+               "espeakng_loader", "phonemizer", "webview"):
     try:
         d, b, h = collect_all(pacote)
         datas += d
@@ -49,6 +49,11 @@ for _lib in _pasta_espeak.glob("libespeak-ng*.dylib"):
 hiddenimports += collect_submodules("mlx_lm.models")
 hiddenimports += collect_submodules("engine")
 hiddenimports += collect_submodules("phonemizer")
+hiddenimports += collect_submodules("webview")
+hiddenimports += [
+    "objc", "Foundation", "AppKit", "WebKit", "Quartz", "UniformTypeIdentifiers",
+    "webview.platforms.cocoa",
+]
 
 a = Analysis(
     ["fable_app.py"],
@@ -102,8 +107,8 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "Fable",
         "CFBundleDisplayName": "Fable",
-        "CFBundleShortVersionString": "0.3.0",
-        "CFBundleVersion": "0.3.0",
+        "CFBundleShortVersionString": "0.3.1",
+        "CFBundleVersion": "0.3.1",
         "CFBundleGetInfoString": "Fable — from text to video",
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "14.0",

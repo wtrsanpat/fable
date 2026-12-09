@@ -8,13 +8,28 @@ Fable is a local studio: a small app that turns your written story into a narrat
 
 ## Install on a Mac
 
-1. Download **`Fable-0.3.0-arm64.dmg`** from [Releases](../../releases).
+1. Download **`Fable-0.3.1-arm64.dmg`** from [Releases](../../releases).
 2. Open the DMG and drag **Fable** into **Applications**.
-3. Open Fable. macOS will warn that it is not notarized: right-click the app → **Open** → **Open**.
+3. Open Fable — it starts in its own window, not in a browser.
 4. In the **AI model** panel, pick a model and press **Download** — or press **Use a model folder…** and point at a model you already have.
 5. Download the **voices** (340 MB) when the panel asks for them.
 
 Fable needs **FFmpeg**. If it is missing, run `brew install ffmpeg` and open the app again.
+
+### First launch on macOS
+
+The app is signed, but **not notarized**, so macOS quarantines it. Run this once
+in Terminal after dragging Fable to Applications:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Fable.app
+```
+
+Then open Fable normally — the warning will not come back. If you prefer not to
+use Terminal, the alternative is Settings → Privacy & Security → **Open Anyway**
+(after one blocked launch). The only way to avoid this entirely is notarization,
+which needs a paid Apple Developer account; `scripts/notarize.sh` does it in one
+command once you have the certificate.
 
 The model and videos live outside the app, in `~/Library/Application Support/Fable/`. Set `FABLE_HOME` to use a different folder.
 
@@ -68,7 +83,7 @@ pip install -r requirements.txt
 python fable_app.py
 ```
 
-`python fable_app.py` picks a free port, opens the browser, and starts the studio. You can also run it from the terminal:
+`python fable_app.py` picks a free port and opens the studio in its own window. Use `--browser` to open it in your browser instead, or run the server alone:
 
 ```bash
 uvicorn app:app --host 127.0.0.1 --port 8765
@@ -93,7 +108,7 @@ pyinstaller Fable.spec --noconfirm --clean
 ./scripts/build_dmg.sh
 ```
 
-The app is written to `dist/Fable.app` and the installer to `dist/Fable-0.3.0-arm64.dmg`. The build is ad-hoc signed; for distribution outside your Mac, sign and notarize it with your Apple Developer ID.
+The app is written to `dist/Fable.app` and the installer to `dist/Fable-0.3.1-arm64.dmg`. The build is ad-hoc signed; for distribution outside your Mac, sign and notarize it with your Apple Developer ID.
 
 ## Configuration
 
@@ -103,7 +118,7 @@ The app is written to `dist/Fable.app` and the installer to `dist/Fable-0.3.0-ar
 | `QWEN_API` | `mlx` | `mlx` runs in-process; `openai` uses any OpenAI-compatible server |
 | `QWEN_MODELO` | selected in the panel | A model folder or Hugging Face repo id; overrides the panel |
 | `QWEN_MAX_TOKENS` | `8192` | Per-call output budget |
-| `FABLE_NO_BROWSER` | unset | Set to `1` to stop the launcher from opening a browser |
+| `FABLE_NO_BROWSER` | unset | Set to `1` to keep the server headless (no window, no browser) |
 
 Use an OpenAI-compatible server instead of MLX (optional):
 

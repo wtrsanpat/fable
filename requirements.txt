@@ -5,5 +5,6 @@ soundfile==0.14.0
 fastapi==0.165.2
 uvicorn==0.55.0
 kokoro-onnx==0.6.1
+pywebview==6.2.1
 # Qwen4 (mlx_lm.models.qwen4_exp) is not in the 0.32.2 release yet.
 mlx-lm @ git+https://github.com/ml-explore/mlx-lm.git@3c5fda5c25b7a0822fbd5db7d4b9223a6f9a18ca

@@ -12,17 +12,25 @@ Ollama, and no cloud service to install or start.
 
 ## 1. Install the app (recommended)
 
-1. Download `Fable-0.3.0-arm64.dmg` from the repository's **Releases** page.
+1. Download `Fable-0.3.1-arm64.dmg` from the repository's **Releases** page.
 2. Open the DMG and drag **Fable** onto the **Applications** shortcut.
-3. Open **Fable** from Applications. On the first open macOS warns that the app
-   is not notarized: right-click **Fable** → **Open** → **Open**.
-4. If Fable says FFmpeg is missing, install it:
+3. Fable opens in **its own window**, not in a browser.
+4. The build is signed but not notarized, so macOS quarantines it. Remove the
+   flag once with:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Fable.app
+   ```
+
+   After that Fable opens with no warning. Without Terminal, launch it once and
+   use Settings → Privacy & Security → **Open Anyway**.
+5. If Fable says FFmpeg is missing, install it:
 
    ```bash
    brew install ffmpeg
    ```
 
-5. In the **AI model** panel, choose a model and press **Download**. The three
+6. In the **AI model** panel, choose a model and press **Download**. The three
    options are:
 
    | Model | Memory | Download |
@@ -34,10 +42,10 @@ Ollama, and no cloud service to install or start.
    The panel shows a live percentage and an **Active** badge when the model is
    ready. You can switch models later without restarting.
 
-6. If the panel says **Voices not downloaded**, press **Download 340 MB**.
+7. If the panel says **Voices not downloaded**, press **Download 340 MB**.
    Kokoro stores the voices in the same data folder.
 
-No terminal is needed after this point.
+No terminal is needed after the quarantine step.
 
 ### Use a model you already have
 
@@ -87,13 +95,13 @@ python -m pip install -r requirements.txt
 python fable_app.py
 ```
 
-`fable_app.py` picks a free port and opens the browser. The terminal is the
-log.
+`fable_app.py` picks a free port and opens the studio in its own window. Add
+`--browser` to use your browser instead. The terminal is the log.
 
 Check the imports:
 
 ```bash
-python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, soundfile; print('ok')"
+python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, soundfile, webview; print('ok')"
 ```
 
 You should see `ok`.
@@ -144,7 +152,7 @@ seconds to a minute; later generations reuse it.
 | `QWEN_API` | `mlx` | `mlx` runs in-process; `openai` uses another server |
 | `QWEN_MODELO` | selected in the panel | A model folder or Hugging Face repo id |
 | `QWEN_MAX_TOKENS` | `8192` | Maximum output tokens |
-| `FABLE_NO_BROWSER` | unset | Set to `1` to stop the launcher opening a browser |
+| `FABLE_NO_BROWSER` | unset | Set to `1` to keep the server headless |
 
 If you already have an MLX model on disk, point at the folder:
 
@@ -197,17 +205,23 @@ Output:
 
 ```
 dist/Fable.app
-dist/Fable-0.3.0-arm64.dmg
+dist/Fable-0.3.1-arm64.dmg
 ```
 
-The build is ad-hoc signed. macOS on another Mac will ask for right-click →
-Open. For public distribution, sign with a Developer ID and notarize:
+The build is ad-hoc signed, so a downloaded copy is quarantined by macOS until
+the user runs `xattr -dr com.apple.quarantine /Applications/Fable.app` once.
+
+To remove that step for everyone, notarize the app. It needs a paid Apple
+Developer account; store the credentials once, then run the script:
 
 ```bash
-codesign --deep --force --options runtime --sign "Developer ID Application: …" dist/Fable.app
-xcrun notarytool submit dist/Fable-0.3.0-arm64.dmg --keychain-profile fable --wait
-xcrun stapler staple dist/Fable-0.3.0-arm64.dmg
+xcrun notarytool store-credentials fable \
+  --apple-id "you@example.com" --team-id TEAMID --password "app-specific-password"
+./scripts/notarize.sh
 ```
+
+`scripts/notarize.sh` signs with the Developer ID, rebuilds the DMG, submits it
+and staples the ticket, so the downloaded disk image opens with no warning.
 
 The frozen app was verified with these checks:
 
@@ -226,7 +240,7 @@ the selected model and answers one prompt.
 
 | Symptom | Fix |
 |---|---|
-| macOS says the app is damaged or unidentified | Right-click the app → **Open**; the build is not notarized |
+| macOS says the app is damaged or unidentified | Run `xattr -dr com.apple.quarantine /Applications/Fable.app` once; the build is not notarized |
 | `uname -m` is not `arm64` | MLX needs an Apple Silicon Mac; use `QWEN_API=openai` with another server |
 | Header says **setup needed** | Open the model panel and download a model, or use a folder |
 | Voice preview is silent | Download the voices in the model panel |

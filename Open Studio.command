@@ -44,7 +44,7 @@ if ! python -m pip --version >/dev/null 2>&1; then
   python -m ensurepip --upgrade >/dev/null 2>&1
 fi
 
-if ! python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia" >/dev/null 2>&1; then
+if ! python -c "import fastapi, mlx_lm, mlx_lm.models.qwen4_exp, kokoro_onnx, skia, webview" >/dev/null 2>&1; then
   echo "Installing dependencies…"
   python -m pip install --upgrade pip
   if ! python -m pip install -r requirements.txt; then
@@ -60,9 +60,5 @@ if ! python scripts/download_models.py; then
   exit 1
 fi
 
-echo "Fable is starting at http://127.0.0.1:8765"
-uvicorn app:app --host 127.0.0.1 --port 8765 &
-SERVIDOR=$!
-sleep 2
-open "http://127.0.0.1:8765"
-wait "$SERVIDOR"
+echo "Starting Fable…"
+python fable_app.py
